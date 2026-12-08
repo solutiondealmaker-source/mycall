@@ -744,3 +744,58 @@ ${paragraphs}
 
 	return baseLayout(content);
 }
+
+// ============================================================
+// Alerte — agenda Google injoignable
+// ============================================================
+//
+// Le rendez-vous est bien pris, mais sans événement d'agenda ni lien de visio.
+// Sans cet email, le défaut ne se découvre que lorsqu'un prospect se plaint de
+// n'avoir reçu aucun lien, parfois plusieurs jours après.
+
+export interface GoogleSyncAlertArgs {
+	hostName: string | null;
+	prospectName: string;
+	eventName: string;
+	dateTime: string;
+	/** Ce qu'il faut faire, en français. */
+	explanation: string;
+	/** Message brut de Google, pour le diagnostic. */
+	reason: string;
+	settingsUrl: string;
+}
+
+export function googleSyncAlertTemplate(args: GoogleSyncAlertArgs): string {
+	const {
+		hostName,
+		prospectName,
+		eventName,
+		dateTime,
+		explanation,
+		reason,
+		settingsUrl,
+	} = args;
+
+	const greeting = hostName ? `Bonjour ${escapeHtml(hostName)},` : "Bonjour,";
+
+	const content = `
+<h1 style="margin:0 0 8px;font-size:24px;font-weight:700;color:#0F172A;letter-spacing:-0.02em">Rendez-vous sans agenda ni visio</h1>
+<p style="margin:0 0 28px;font-size:14px;color:#64748B;line-height:1.6">${escapeHtml(greeting)} la réservation est bien enregistrée, mais Google Agenda a refusé de créer l'événement. Le prospect n'a donc <strong style="color:#1E293B">pas de lien de visio</strong>, et le créneau n'apparaît pas dans ton agenda.</p>
+
+${infoBlock([
+	`<p style="margin:0;font-size:16px;font-weight:600;color:#1E293B">${escapeHtml(prospectName)}</p>`,
+	`<p style="margin:10px 0 0;font-size:14px;color:#475569"><strong style="color:#1E293B">${escapeHtml(eventName)}</strong> — ${escapeHtml(dateTime)}</p>`,
+])}
+
+<div style="margin:24px 0 0;padding:16px;border-radius:10px;background:#FEF3C7;border:1px solid #FCD34D">
+  <p style="margin:0;font-size:14px;color:#78350F;line-height:1.6"><strong>À faire :</strong> ${escapeHtml(explanation)}</p>
+</div>
+
+<p style="margin:24px 0 0;font-size:13px;color:#64748B;line-height:1.6">Une fois corrigé, ce rendez-vous ne se recréera pas tout seul : ajoute-le à la main dans ton agenda, ou demande au prospect de le déplacer depuis son email de confirmation.</p>
+
+<p style="margin:16px 0 0;font-size:12px;color:#94A3B8;line-height:1.5;font-family:monospace">${escapeHtml(reason)}</p>
+
+${ctaButton("Vérifier la connexion Google", settingsUrl)}`;
+
+	return baseLayout(content);
+}

@@ -26,6 +26,7 @@ export const insertLogRow = internalMutation({
 			v.literal("email_invitation"),
 			v.literal("email_abandoned_lead"),
 			v.literal("email_sequence"),
+			v.literal("email_google_failed"),
 		),
 		bookingId: v.optional(v.string()),
 		leadId: v.optional(v.string()),

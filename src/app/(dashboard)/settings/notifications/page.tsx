@@ -43,6 +43,7 @@ const TYPE_LABELS: Record<string, string> = {
 	email_invitation: "Invitation équipe",
 	email_abandoned_lead: "Formulaire abandonné",
 	email_sequence: "Séquence",
+	email_google_failed: "Alerte agenda",
 };
 
 // ─── Composant principal ──────────────────────────────────────────────────────

@@ -835,6 +835,9 @@ export default defineSchema({
 			v.literal("email_invitation"),
 			v.literal("email_abandoned_lead"),
 			v.literal("email_sequence"),
+			// Agenda Google injoignable : le rendez-vous est pris, mais sans
+			// événement ni lien de visio. Personne ne le voyait avant.
+			v.literal("email_google_failed"),
 		),
 		bookingId: v.optional(v.id("bookings")),
 		leadId: v.optional(v.id("leads")),

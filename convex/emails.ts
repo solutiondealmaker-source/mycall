@@ -30,6 +30,7 @@ import {
 	invitationTemplate,
 	sequenceStepTemplate,
 	withBrand,
+	googleSyncAlertTemplate,
 } from "./lib/emailTemplates";
 import { buildIcs, googleCalendarUrl, outlookCalendarUrl } from "./lib/ics";
 import {
@@ -279,7 +280,8 @@ type LogType =
 	| "email_reschedule"
 	| "email_invitation"
 	| "email_abandoned_lead"
-	| "email_sequence";
+	| "email_sequence"
+	| "email_google_failed";
 
 async function logEmail(
 	ctx: ActionCtx,
@@ -393,6 +395,67 @@ export const sendBookingConfirmation = internalAction({
 // ============================================================
 // sendHostNotification — to closer / host
 // ============================================================
+
+// Agenda Google injoignable : le rendez-vous existe, mais sans événement ni
+// lien de visio. Sans cette alerte, personne ne l'apprend avant que le
+// prospect ne se plaigne de n'avoir reçu aucun lien.
+export const sendGoogleSyncAlert = internalAction({
+	args: { bookingId: v.id("bookings"), reason: v.string() },
+	handler: async (ctx, { bookingId, reason }) => {
+		const booking = await ctx.runQuery(
+			internal.emailsInternal.getBookingForEmail,
+			{ bookingId },
+		);
+		if (!booking) return;
+
+		const event = await ctx.runQuery(internal.emailsInternal.getEventForEmail, {
+			eventId: booking.eventId,
+		});
+		const host = await ctx.runQuery(internal.emailsInternal.getUserForEmail, {
+			userId: booking.hostId,
+		});
+		if (!host?.email) return;
+
+		const dateStr = formatDateFR(booking.startTime, booking.timezone);
+		// Le message de Google est technique : on le traduit quand on le
+		// reconnaît, et on le joint tel quel pour le diagnostic.
+		const explanation = /requiredAccessLevel|writer access/i.test(reason)
+			? "Le compte Google connecté n'a pas le droit d'écrire dans l'agenda choisi. Dans Paramètres → Calendrier Google, choisis un agenda dont ce compte est propriétaire, ou demande le droit « Apporter des modifications aux événements »."
+			: /invalid_grant|unauthorized|401/i.test(reason)
+				? "La connexion Google a expiré. Reconnecte le compte dans Paramètres → Calendrier Google."
+				: "Google a refusé la création de l'événement.";
+
+		const brand = await ctx.runQuery(
+			internal.emailBranding.getBrandInternal,
+			{},
+		);
+		const html = withBrand(brand, () =>
+			googleSyncAlertTemplate({
+				hostName: host.name ?? null,
+				prospectName: booking.prospectName,
+				eventName: event?.name ?? booking.eventSlug,
+				dateTime: dateStr,
+				explanation,
+				reason: reason.slice(0, 400),
+				settingsUrl: `${SITE_URL}/settings/calendar`,
+			}),
+		);
+
+		const result = await resendSend(ctx, {
+			to: host.email,
+			subject: `⚠ RDV sans agenda ni visio — ${booking.prospectName}`,
+			html,
+		});
+
+		await logEmail(ctx, {
+			type: "email_google_failed",
+			bookingId,
+			leadId: booking.leadId,
+			recipient: host.email,
+			result,
+		});
+	},
+});
 
 export const sendHostNotification = internalAction({
 	args: { bookingId: v.id("bookings") },

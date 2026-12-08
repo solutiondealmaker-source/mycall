@@ -1112,6 +1112,13 @@ export const createBookingChecked = action({
 			await ctx.runMutation(internal.bookings.finalizeAsNaInternal, {
 				bookingId: reservation.bookingId,
 			});
+			// L'hôte avait un agenda connecté et Google a refusé : c'est un
+			// incident, pas une configuration volontaire. Sans cette alerte, il
+			// se découvre quand un prospect signale n'avoir reçu aucun lien.
+			await ctx.scheduler.runAfter(0, internal.emails.sendGoogleSyncAlert, {
+				bookingId: reservation.bookingId,
+				reason: lastError?.slice(0, 400) ?? "raison inconnue",
+			});
 			await ctx.scheduler.runAfter(
 				0,
 				internal.notifyDispatch.dispatchBookingCreated,
