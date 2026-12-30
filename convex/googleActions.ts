@@ -405,6 +405,94 @@ export const handleOAuthCallback = internalAction({
 // GOOGLE CALENDAR EVENT CRUD — helper interne
 // ============================================================
 
+// Texte de l'invitation Google : accueil, corps et signature écrits par le
+// client, variables remplacées, liens d'annulation ajoutés s'ils manquent.
+// Partagé par la création et par la replanification : sans ça, déplacer un
+// rendez-vous laissait l'ancienne date dans le texte de l'invitation.
+function buildInvitationDescription(
+	booking: {
+		startTime: number;
+		cancelToken: string;
+		rescheduleToken: string;
+		prospectName: string;
+		prospectFirstName?: string;
+		prospectLastName?: string;
+		prospectEmail?: string;
+		prospectPhone: string;
+	},
+	event: {
+		name: string;
+		timezone: string;
+		calendarGreeting?: string;
+		calendarBody?: string;
+		calendarSignature?: string;
+	},
+): string {
+	const siteUrl = (
+		process.env.APP_BASE_URL ??
+		process.env.SITE_URL ??
+		"http://localhost:3002"
+	).replace(/\/$/, "");
+	const startDate = new Date(booking.startTime);
+	const dateStr = new Intl.DateTimeFormat("fr-FR", {
+		weekday: "long",
+		day: "numeric",
+		month: "long",
+		year: "numeric",
+		timeZone: event.timezone,
+	}).format(startDate);
+	const timeStr = new Intl.DateTimeFormat("fr-FR", {
+		hour: "2-digit",
+		minute: "2-digit",
+		timeZone: event.timezone,
+	}).format(startDate);
+
+	const cancelUrl = `${siteUrl}/book/manage/${booking.cancelToken}`;
+	const rescheduleUrl = `${siteUrl}/book/reschedule/${booking.rescheduleToken}`;
+
+	// Les variables écrites par le client dans son texte d'invitation. Sans ce
+	// remplacement, le prospect recevait « Bonjour {firstName}, » tel quel :
+	// l'aperçu de l'éditeur, lui, les remplaçait par des valeurs d'exemple, si
+	// bien que le défaut ne se voyait qu'une fois l'email parti.
+	const variables: Record<string, string> = {
+		firstName: booking.prospectFirstName ?? booking.prospectName,
+		lastName: booking.prospectLastName ?? "",
+		fullName: booking.prospectName,
+		email: booking.prospectEmail ?? "",
+		phone: booking.prospectPhone,
+		eventName: event.name,
+		date: dateStr,
+		time: timeStr,
+		cancelUrl,
+		rescheduleUrl,
+	};
+	const fill = (text: string) =>
+		text.replace(
+			/\{([a-zA-Z]+)\}/g,
+			(match, key: string) => variables[key] ?? match,
+		);
+
+	// Description structurée
+	const greeting = event.calendarGreeting
+		? `${fill(event.calendarGreeting)}\n\n`
+		: "";
+	const body = event.calendarBody
+		? fill(event.calendarBody)
+		: `Rendez-vous : ${event.name}\nDate : ${dateStr} à ${timeStr}\nNom : ${booking.prospectName}\nTél : ${booking.prospectPhone}\n`;
+	const signature = event.calendarSignature
+		? `\n${fill(event.calendarSignature)}`
+		: "";
+	// Les deux liens ne sont ajoutés qu'en l'absence de ceux écrits par le
+	// client dans son texte, sinon le prospect les voit en double.
+	const written = `${greeting}${body}${signature}`;
+	const description =
+		written.includes(cancelUrl) || written.includes(rescheduleUrl)
+			? written
+			: `${written}\n\nAnnuler : ${cancelUrl}\nReplanifier : ${rescheduleUrl}`;
+
+	return description;
+}
+
 async function createGoogleEventForBooking(
 	ctx: Pick<ActionCtx, "runQuery" | "runMutation">,
 	bookingId: Id<"bookings">,
@@ -444,44 +532,7 @@ async function createGoogleEventForBooking(
 	});
 	if (!event) return null;
 
-	const siteUrl = (
-		process.env.APP_BASE_URL ??
-		process.env.SITE_URL ??
-		"http://localhost:3002"
-	).replace(/\/$/, "");
-	const startDate = new Date(booking.startTime);
-	const dateStr = new Intl.DateTimeFormat("fr-FR", {
-		weekday: "long",
-		day: "numeric",
-		month: "long",
-		year: "numeric",
-		timeZone: event.timezone,
-	}).format(startDate);
-	const timeStr = new Intl.DateTimeFormat("fr-FR", {
-		hour: "2-digit",
-		minute: "2-digit",
-		timeZone: event.timezone,
-	}).format(startDate);
-
-	// Description structurée
-	const greeting = event.calendarGreeting
-		? `${event.calendarGreeting}\n\n`
-		: "";
-	const body =
-		event.calendarBody ??
-		`Rendez-vous : ${event.name}\nDate : ${dateStr} à ${timeStr}\nNom : ${booking.prospectName}\nTél : ${booking.prospectPhone}\n`;
-	const signature = event.calendarSignature
-		? `\n${event.calendarSignature}`
-		: "";
-	const cancelUrl = `${siteUrl}/book/manage/${booking.cancelToken}`;
-	const rescheduleUrl = `${siteUrl}/book/reschedule/${booking.rescheduleToken}`;
-	// Les deux liens ne sont ajoutés qu'en l'absence de ceux écrits par le
-	// client dans son texte, sinon le prospect les voit en double.
-	const written = `${greeting}${body}${signature}`;
-	const description =
-		written.includes(cancelUrl) || written.includes(rescheduleUrl)
-			? written
-			: `${written}\n\nAnnuler : ${cancelUrl}\nReplanifier : ${rescheduleUrl}`;
+	const description = buildInvitationDescription(booking, event);
 
 	const isGoogleMeet = event.location !== "custom";
 
@@ -626,6 +677,11 @@ export const updateGoogleEventForBooking = internalAction({
 					"Content-Type": "application/json",
 				},
 				body: JSON.stringify({
+					// Le texte porte la date : sans le reconstruire, un rendez-vous
+					// déplacé garderait l'ancienne dans son invitation.
+					...(event
+						? { description: buildInvitationDescription(booking, event) }
+						: {}),
 					start: {
 						dateTime: new Date(booking.startTime).toISOString(),
 						timeZone: tz,
